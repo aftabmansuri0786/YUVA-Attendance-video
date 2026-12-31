@@ -1,134 +1,488 @@
 package com.yuva.attendance
 
 import android.Manifest
-import android.content.ContentValues
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
+import android.os.Build
 import android.os.Bundle
-import android.content.Context
-import org.json.JSONArray
-import org.json.JSONObject
-import android.provider.MediaStore
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.camera.core.*
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.view.PreviewView
-import androidx.compose.foundation.*
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.*
-import androidx.compose.ui.draw.*
-import androidx.compose.ui.graphics.*
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.Groups
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.QrCodeScanner
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.*
-import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.common.InputImage
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.qrcode.QRCodeWriter
-import kotlinx.coroutines.*
-import java.text.SimpleDateFormat
-import java.util.*
-import java.util.concurrent.Executors
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.yuva.attendance.auth.attemptAutoSignIn
+import com.yuva.attendance.auth.signOutUser
+import com.yuva.attendance.data.local.PreferencesStore
+import com.yuva.attendance.data.model.AccountStatus
+import com.yuva.attendance.data.model.UiState
+import com.yuva.attendance.data.model.UserProfile
+import com.yuva.attendance.data.model.UserRole
+import com.yuva.attendance.data.remote.YuvaRepository
+import com.yuva.attendance.service.NotificationHelper
+import com.yuva.attendance.ui.components.LoadingView
+import com.yuva.attendance.ui.components.QuickPrefsRow
+import com.yuva.attendance.ui.i18n.AppLanguage
+import com.yuva.attendance.ui.i18n.AppStrings
+import com.yuva.attendance.ui.i18n.stringsFor
+import com.yuva.attendance.ui.screens.AccountStatusScreen
+import com.yuva.attendance.ui.screens.AdminDashboardScreen
+import com.yuva.attendance.ui.screens.AdminSettingsScreen
+import com.yuva.attendance.ui.screens.AuthScreen
+import com.yuva.attendance.ui.screens.EmployeeHomeScreen
+import com.yuva.attendance.ui.screens.EmployeeQrScreen
+import com.yuva.attendance.ui.screens.ForcePinChangeScreen
+import com.yuva.attendance.ui.screens.NotificationsScreen
+import com.yuva.attendance.ui.screens.OnboardingScreen
+import com.yuva.attendance.ui.screens.PeopleAndApprovalsScreen
+import com.yuva.attendance.ui.screens.ReportsScreen
+import com.yuva.attendance.ui.screens.ScannerScreen
+import com.yuva.attendance.ui.screens.StaffDashboardScreen
+import com.yuva.attendance.ui.theme.YuvaTheme
+import com.yuva.attendance.ui.viewmodel.YuvaViewModel
+import kotlinx.coroutines.launch
 
-private data class Employee(val id:String,val name:String,val role:String="Employee")
-private data class Entry(val employeeId:String,val name:String,val date:String,val checkIn:String,val late:Boolean)
-private val staff = mutableStateListOf<Employee>()
-private val logs = mutableStateListOf<Entry>()
-private const val PREFS = "yuva_attendance_store"
-private fun loadStore(context: Context) {
-    val p=context.getSharedPreferences(PREFS,Context.MODE_PRIVATE)
-    if(staff.isEmpty()) {
-        val a=runCatching { JSONArray(p.getString("employees",null) ?: "") }.getOrNull()
-        if(a!=null) for(i in 0 until a.length()) { val o=a.optJSONObject(i) ?: continue; staff.add(Employee(o.optString("id"),o.optString("name"),o.optString("role","Office"))) }
-        if(staff.isEmpty()) staff.addAll(listOf(Employee("EMP-014","Rahul Sharma","Office"),Employee("EMP-021","Priya Verma","Office"),Employee("EMP-032","Aman Khan","Office")))
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        NotificationHelper.ensureChannel(this)
+        setContent { YuvaRootApp() }
     }
-    if(logs.isEmpty()) {
-        val a=runCatching { JSONArray(p.getString("logs",null) ?: "") }.getOrNull()
-        if(a!=null) for(i in 0 until a.length()) { val o=a.optJSONObject(i) ?: continue; logs.add(Entry(o.optString("employeeId"),o.optString("name"),o.optString("date"),o.optString("checkIn"),o.optBoolean("late"))) }
+}
+
+@Composable
+private fun YuvaRootApp() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember(context) { PreferencesStore(context) }
+    val darkMode by prefs.darkMode.collectAsStateWithLifecycle(initialValue = false)
+    val language by prefs.language.collectAsStateWithLifecycle(initialValue = AppLanguage.ENGLISH)
+    val strings = remember(language) { stringsFor(language) }
+
+    val credentialManager = remember(context) { CredentialManager.create(context) }
+    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+
+    DisposableEffect(Unit) {
+        val listener = FirebaseAuth.AuthStateListener { auth -> currentUser = auth.currentUser }
+        Firebase.auth.addAuthStateListener(listener)
+        onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
-    saveStore(context)
-}
-private fun saveStore(context: Context) {
-    val people=JSONArray(); staff.forEach { people.put(JSONObject().put("id",it.id).put("name",it.name).put("role",it.role)) }
-    val records=JSONArray(); logs.forEach { records.put(JSONObject().put("employeeId",it.employeeId).put("name",it.name).put("date",it.date).put("checkIn",it.checkIn).put("late",it.late)) }
-    context.getSharedPreferences(PREFS,Context.MODE_PRIVATE).edit().putString("employees",people.toString()).putString("logs",records.toString()).apply()
-}
-private fun now(pattern:String)=SimpleDateFormat(pattern,Locale.getDefault()).format(Date())
-private fun mark(id:String, context: Context):String {
-    val emp=staff.firstOrNull{it.id==id} ?: return "Employee ID not found"
-    if(logs.any{it.employeeId==id && it.date==now("yyyy-MM-dd")}) return "Attendance already recorded today"
-    val time=now("HH:mm")
-    val late=time > "09:30"
-    logs.add(0,Entry(id,emp.name,now("dd MMM yyyy"),time,late))
-    saveStore(context)
-    return "Attendance recorded for ${emp.name}"
-}
 
-class MainActivity:ComponentActivity(){ override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState); loadStore(this); setContent { YuvaApp() } } }
+    LaunchedEffect(Unit) {
+        if (currentUser == null) {
+            attemptAutoSignIn(
+                context = context,
+                credentialManager = credentialManager,
+                onAuthSuccess = { currentUser = Firebase.auth.currentUser },
+                onUnauthenticated = {},
+                scope = scope
+            )
+        }
+    }
 
-@Composable private fun YuvaApp(){
-    var tab by remember { mutableStateOf("Home") }
-    var notice by remember { mutableStateOf("") }
-    var showAdd by remember { mutableStateOf(false) }
-    var newName by remember { mutableStateOf("") }
-    var newRole by remember { mutableStateOf("Office") }
-    val context= LocalContext.current
-    val bg=Brush.verticalGradient(listOf(Color(0xFFF5F2FF),Color(0xFFEAF4FF),Color(0xFFFFF7F0)))
-    MaterialTheme(colorScheme=lightColorScheme(primary=Color(0xFF6554D9),secondary=Color(0xFF8B7CF6),background=Color(0xFFF5F4FA))) {
-        Box(Modifier.fillMaxSize().background(bg)) {
-            Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal=18.dp)) {
-                Row(Modifier.fillMaxWidth().padding(top=12.dp,bottom=18.dp),verticalAlignment=Alignment.CenterVertically){
-                    Box(Modifier.size(44.dp).clip(RoundedCornerShape(15.dp)).background(Color(0xFF6554D9)),contentAlignment=Alignment.Center){Icon(Icons.Default.QrCode2,null,tint=Color.White)}
-                    Spacer(Modifier.width(11.dp)); Column(Modifier.weight(1f)){Text("YUVA",fontSize=23.sp,fontWeight=FontWeight.Bold,color=Color(0xFF211B3B));Text("SMART ATTENDANCE",fontSize=10.sp,letterSpacing=1.7.sp,color=Color(0xFF77718C))}
-                    IconButton(onClick={notice="YUVA is running in offline mode on this device."}){Icon(Icons.Default.NotificationsNone,null,tint=Color(0xFF38304F))}
-                }
-                when(tab){
-                    "Home" -> HomeScreen(onScan={tab="Scan"},onAdd={showAdd=true},onPeople={tab="Employees"},onReports={tab="Reports"})
-                    "Employees" -> EmployeesScreen(onAdd={showAdd=true},onQr={id->tab="QR:$id"})
-                    "Scan" -> ScanScreen(onResult={notice=mark(it,context);tab="Home"})
-                    "Reports" -> ReportsScreen()
-                    else -> { val id=tab.removePrefix("QR:"); QrScreen(id) }
-                }
-                Spacer(Modifier.weight(1f))
-                NavigationBar(containerColor=Color.White.copy(alpha=.72f),modifier=Modifier.padding(bottom=7.dp).clip(RoundedCornerShape(22.dp))) {
-                    listOf("Home" to Icons.Default.Home,"Employees" to Icons.Default.Groups,"Scan" to Icons.Default.QrCodeScanner,"Reports" to Icons.Default.BarChart).forEach { (label,icon)-> NavigationBarItem(selected=tab==label,onClick={tab=label},icon={Icon(icon,null)},label={Text(label,fontSize=10.sp)}) }
-                }
+    val toggleTheme: () -> Unit = { scope.launch { prefs.setDarkMode(!darkMode) } }
+    val toggleLang: () -> Unit = {
+        scope.launch {
+            prefs.setLanguage(if (language == AppLanguage.ENGLISH) AppLanguage.HINDI else AppLanguage.ENGLISH)
+        }
+    }
+
+    YuvaTheme(darkTheme = darkMode) {
+        val user = currentUser
+        if (user == null) {
+            AuthScreen(
+                strings = strings,
+                darkMode = darkMode,
+                language = language,
+                onToggleTheme = toggleTheme,
+                onToggleLanguage = toggleLang,
+                onAuthSuccess = { currentUser = Firebase.auth.currentUser }
+            )
+        } else {
+            val uid = user.uid
+            key(uid) {
+                val repo = remember(uid) { YuvaRepository(context) }
+                val vm: YuvaViewModel = viewModel(
+                    key = uid,
+                    factory = viewModelFactory { initializer { YuvaViewModel(uid, repo) } }
+                )
+                AuthenticatedWorkspace(
+                    vm = vm,
+                    strings = strings,
+                    darkMode = darkMode,
+                    language = language,
+                    defaultName = user.displayName.orEmpty(),
+                    onToggleTheme = toggleTheme,
+                    onToggleLanguage = toggleLang,
+                    onSignOut = {
+                        signOutUser(credentialManager, scope) {
+                            currentUser = null
+                        }
+                    }
+                )
             }
-            if(showAdd) AlertDialog(onDismissRequest={showAdd=false},title={Text("Add employee")},text={Column(verticalArrangement=Arrangement.spacedBy(10.dp)){OutlinedTextField(newName,{newName=it},label={Text("Employee name")});OutlinedTextField(newRole,{newRole=it},label={Text("Department / site")})}},confirmButton={TextButton(onClick={if(newName.isNotBlank()){val id="EMP-${(100..999).random()}";staff.add(Employee(id,newName.trim(),newRole.trim()));saveStore(context);newName="";showAdd=false}}){Text("Create QR profile")}},dismissButton={TextButton(onClick={showAdd=false}){Text("Cancel")}})
-            if(notice.isNotBlank()) AlertDialog(onDismissRequest={notice=""},confirmButton={TextButton(onClick={notice=""}){Text("OK")}},text={Text(notice)})
         }
     }
 }
 
-@Composable private fun GlassCard(modifier:Modifier=Modifier,content:@Composable ColumnScope.()->Unit){Column(modifier.clip(RoundedCornerShape(24.dp)).background(Color.White.copy(alpha=.78f)).border(1.dp,Color.White.copy(alpha=.95f),RoundedCornerShape(24.dp)).padding(16.dp),content=content)}
-@Composable private fun HomeScreen(onScan:()->Unit,onAdd:()->Unit,onPeople:()->Unit,onReports:()->Unit){
-    val present=logs.count{it.date==now("dd MMM yyyy")}
-    Text("Good ${if(now("HH").toInt()<12) "morning" else "afternoon"}, Admin",fontSize=14.sp,color=Color(0xFF77718C));Text("Attendance overview",fontSize=25.sp,fontWeight=FontWeight.Bold,color=Color(0xFF211B3B));Text(now("EEEE, dd MMMM yyyy"),color=Color(0xFF77718C),fontSize=12.sp)
-    Spacer(Modifier.height(17.dp))
-    Row(horizontalArrangement=Arrangement.spacedBy(10.dp)) { Metric("Employees",staff.size.toString(),Icons.Default.Groups,Modifier.weight(1f));Metric("Present today",present.toString(),Icons.Default.CheckCircle,Modifier.weight(1f)) }
-    Spacer(Modifier.height(12.dp));GlassCard(Modifier.fillMaxWidth()){Row(verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("Quick attendance",fontWeight=FontWeight.Bold,fontSize=17.sp);Text("Scan an employee QR at the entrance",fontSize=12.sp,color=Color.Gray)};Icon(Icons.Default.QrCodeScanner,null,tint=Color(0xFF6554D9),modifier=Modifier.size(32.dp))};Spacer(Modifier.height(14.dp));Button(onClick=onScan,modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(15.dp)){Icon(Icons.Default.QrCodeScanner,null);Spacer(Modifier.width(8.dp));Text("Scan employee QR")}}
-    Spacer(Modifier.height(12.dp));Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){ActionTile("Add employee",Icons.Default.PersonAdd,onAdd,Modifier.weight(1f));ActionTile("Employee list",Icons.Default.Badge,onPeople,Modifier.weight(1f));ActionTile("Reports",Icons.Default.Assessment,onReports,Modifier.weight(1f))}
-    Spacer(Modifier.height(17.dp));Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween){Text("Recent attendance",fontSize=17.sp,fontWeight=FontWeight.Bold);Text("Today",fontSize=12.sp,color=Color.Gray)}
-    if(logs.isEmpty()) GlassCard(Modifier.fillMaxWidth()){Text("No attendance recorded yet",color=Color.Gray);Text("Scan a registered employee QR to begin.",fontSize=12.sp,color=Color.Gray)} else logs.take(5).forEach{e->EntryRow(e)}
+@Composable
+private fun AuthenticatedWorkspace(
+    vm: YuvaViewModel,
+    strings: AppStrings,
+    darkMode: Boolean,
+    language: AppLanguage,
+    defaultName: String,
+    onToggleTheme: () -> Unit,
+    onToggleLanguage: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    val context = LocalContext.current
+    val profileState by vm.profileState.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val banner by vm.banner.collectAsStateWithLifecycle()
+    val requests by vm.registrationRequests.collectAsStateWithLifecycle()
+    val snackbarHost = remember { SnackbarHostState() }
+
+    val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    LaunchedEffect(banner) {
+        banner?.let {
+            snackbarHost.showSnackbar(it.text)
+            vm.clearBanner()
+        }
+    }
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHost) },
+        containerColor = MaterialTheme.colorScheme.background
+    ) { padding ->
+        Box(Modifier.fillMaxSize().padding(padding)) {
+            when (val st = profileState) {
+                is UiState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    LoadingView("Loading YUVA profile...")
+                }
+                is UiState.Error -> Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                    AlertDialog(
+                        onDismissRequest = {},
+                        title = { Text("Connection Error") },
+                        text = { Text(st.message) },
+                        confirmButton = { TextButton(onClick = onSignOut) { Text(strings.signOut) } }
+                    )
+                }
+                is UiState.Success -> {
+                    val profile = st.data
+                    when {
+                        profile == null -> OnboardingScreen(
+                            strings = strings,
+                            canClaimAdmin = vm.isBootstrapAdminEmail,
+                            defaultName = defaultName,
+                            busy = busy,
+                            onSubmitEmployee = { name, mobile, dept, pin ->
+                                vm.registerEmployee(name, mobile, dept, pin, "default_shift")
+                            },
+                            onClaimAdmin = { name, mobile, pin ->
+                                vm.initializeAdmin(name, mobile, pin)
+                            },
+                            onSignOut = onSignOut
+                        )
+                        profile.parsedStatus != AccountStatus.ACTIVE -> AccountStatusScreen(
+                            strings = strings,
+                            profile = profile,
+                            latestRequest = requests.firstOrNull(),
+                            onSignOut = onSignOut
+                        )
+                        profile.mustChangePin -> ForcePinChangeScreen(
+                            strings = strings,
+                            busy = busy,
+                            onSavePin = vm::updateOwnPin,
+                            onSignOut = onSignOut
+                        )
+                        else -> RoleShellScreen(
+                            vm = vm,
+                            profile = profile,
+                            strings = strings,
+                            darkMode = darkMode,
+                            language = language,
+                            onToggleTheme = onToggleTheme,
+                            onToggleLanguage = onToggleLanguage,
+                            onSignOut = onSignOut
+                        )
+                    }
+                }
+            }
+        }
+    }
 }
-@Composable private fun Metric(label:String,value:String,icon:androidx.compose.ui.graphics.vector.ImageVector,modifier:Modifier){GlassCard(modifier){Icon(icon,null,tint=Color(0xFF6554D9));Text(value,fontSize=27.sp,fontWeight=FontWeight.Bold);Text(label,fontSize=11.sp,color=Color.Gray)}}
-@Composable private fun ActionTile(label:String,icon:androidx.compose.ui.graphics.vector.ImageVector,onClick:()->Unit,modifier:Modifier){GlassCard(modifier.clickable{onClick()}){Icon(icon,null,tint=Color(0xFF6554D9));Spacer(Modifier.height(8.dp));Text(label,fontWeight=FontWeight.SemiBold,fontSize=12.sp)}}
-@Composable private fun EmployeesScreen(onAdd:()->Unit,onQr:(String)->Unit){Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween,verticalAlignment=Alignment.CenterVertically){Text("Employees",fontSize=25.sp,fontWeight=FontWeight.Bold);Button(onClick=onAdd){Icon(Icons.Default.Add,null);Text("Add")}};Text("Each employee gets a unique QR identity",fontSize=12.sp,color=Color.Gray);Spacer(Modifier.height(12.dp));LazyColumn(verticalArrangement=Arrangement.spacedBy(9.dp)){items(staff){e->GlassCard(Modifier.fillMaxWidth().clickable{onQr(e.id)}){Row(verticalAlignment=Alignment.CenterVertically){Box(Modifier.size(42.dp).clip(CircleShape).background(Color(0xFFE8E3FF)),contentAlignment=Alignment.Center){Text(e.name.take(1).uppercase(),fontWeight=FontWeight.Bold,color=Color(0xFF6554D9))};Spacer(Modifier.width(12.dp));Column(Modifier.weight(1f)){Text(e.name,fontWeight=FontWeight.Bold);Text("${e.id} • ${e.role}",fontSize=11.sp,color=Color.Gray)};Icon(Icons.Default.QrCode2,null,tint=Color(0xFF6554D9))}}}}}
-@Composable private fun QrScreen(id:String){val emp=staff.firstOrNull{it.id==id};Text("Employee QR",fontSize=24.sp,fontWeight=FontWeight.Bold);Spacer(Modifier.height(14.dp));GlassCard(Modifier.fillMaxWidth(),){if(emp!=null){Text(emp.name,fontWeight=FontWeight.Bold,fontSize=20.sp);Text(emp.id,color=Color.Gray);Spacer(Modifier.height(20.dp));val bmp=remember(id){makeQr("YUVA:$id")};Image(bmp.asImageBitmap(),null,Modifier.fillMaxWidth().height(250.dp),contentScale=androidx.compose.ui.layout.ContentScale.Fit);Text("Show this QR at the attendance scanner",fontSize=12.sp,color=Color.Gray)}else Text("Employee not found")}}
-private fun makeQr(value:String):Bitmap{val matrix=QRCodeWriter().encode(value,BarcodeFormat.QR_CODE,512,512);val bmp=Bitmap.createBitmap(512,512,Bitmap.Config.RGB_565);for(x in 0 until 512)for(y in 0 until 512)bmp.setPixel(x,y,if(matrix[x,y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE);return bmp}
-@Composable private fun ScanScreen(onResult:(String)->Unit){val context= LocalContext.current;var granted by remember{mutableStateOf(ContextCompat.checkSelfPermission(context,Manifest.permission.CAMERA)==PackageManager.PERMISSION_GRANTED)};val request=rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()){granted=it};LaunchedEffect(Unit){if(!granted)request.launch(Manifest.permission.CAMERA)};Text("QR Scanner",fontSize=25.sp,fontWeight=FontWeight.Bold);Text("Align the employee QR inside the camera view",fontSize=12.sp,color=Color.Gray);Spacer(Modifier.height(14.dp));if(granted){AndroidView(factory={ctx->PreviewView(ctx).also{view->val provider=ProcessCameraProvider.getInstance(ctx);provider.addListener({val camera=provider.get();val preview=Preview.Builder().build().also{it.setSurfaceProvider(view.surfaceProvider)};val analysis=ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build();val scanner=BarcodeScanning.getClient();analysis.setAnalyzer(Executors.newSingleThreadExecutor()){proxy->val media=proxy.image;if(media==null){proxy.close()}else{scanner.process(InputImage.fromMediaImage(media,proxy.imageInfo.rotationDegrees)).addOnSuccessListener{codes->val raw=codes.firstOrNull()?.rawValue;if(raw!=null&&raw.startsWith("YUVA:")){onResult(raw.removePrefix("YUVA:"))}}.addOnCompleteListener{proxy.close()}}};try{camera.unbindAll();camera.bindToLifecycle(context as ComponentActivity,CameraSelector.DEFAULT_BACK_CAMERA,preview,analysis)}catch(_:Exception){}},ContextCompat.getMainExecutor(ctx))}},modifier=Modifier.fillMaxWidth().height(390.dp).clip(RoundedCornerShape(25.dp)))}else Button(onClick={request.launch(Manifest.permission.CAMERA)}){Text("Allow camera access")};Spacer(Modifier.height(12.dp));Text("Only QR codes created by YUVA are accepted.",fontSize=12.sp,color=Color.Gray)}
-@Composable private fun EntryRow(e:Entry){GlassCard(Modifier.fillMaxWidth()){Row(verticalAlignment=Alignment.CenterVertically){Icon(Icons.Default.AccountCircle,null,tint=Color(0xFF6554D9),modifier=Modifier.size(34.dp));Spacer(Modifier.width(10.dp));Column(Modifier.weight(1f)){Text(e.name,fontWeight=FontWeight.SemiBold);Text("${e.employeeId} • ${e.checkIn}",fontSize=11.sp,color=Color.Gray)};Text(if(e.late)"Late" else "Present",fontSize=11.sp,color=if(e.late)Color(0xFFB66A00)else Color(0xFF23865B),fontWeight=FontWeight.Bold)}}}
-@Composable private fun ReportsScreen(){val context= LocalContext.current;Text("Attendance reports",fontSize=25.sp,fontWeight=FontWeight.Bold);Text("Export recorded check-ins as CSV (Excel compatible)",fontSize=12.sp,color=Color.Gray);Spacer(Modifier.height(15.dp));GlassCard(Modifier.fillMaxWidth()){Text("Attendance summary",fontWeight=FontWeight.Bold);Text("${logs.size} total records",fontSize=25.sp,fontWeight=FontWeight.Bold);Text("${logs.count{it.late}} late entries",fontSize=12.sp,color=Color.Gray);Spacer(Modifier.height(14.dp));Button(onClick={try{val values=ContentValues().apply{put(MediaStore.Downloads.DISPLAY_NAME,"YUVA_Attendance_${now("yyyyMMdd")}.csv");put(MediaStore.Downloads.MIME_TYPE,"text/csv");put(MediaStore.Downloads.RELATIVE_PATH,"Download")};val uri=context.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,values);uri?.let{context.contentResolver.openOutputStream(it)?.bufferedWriter()?.use{w->w.write("Employee ID,Name,Date,Check-in,Late\n");logs.forEach{e->w.write("${e.employeeId},${e.name},${e.date},${e.checkIn},${e.late}\n")}}}}catch(_:Exception){}},modifier=Modifier.fillMaxWidth()){Icon(Icons.Default.FileDownload,null);Spacer(Modifier.width(8.dp));Text("Export CSV for Excel")}};Spacer(Modifier.height(15.dp));logs.forEach{EntryRow(it)}}
+
+private data class NavItem(val route: String, val label: String, val icon: ImageVector)
+
+@Composable
+private fun RoleShellScreen(
+    vm: YuvaViewModel,
+    profile: UserProfile,
+    strings: AppStrings,
+    darkMode: Boolean,
+    language: AppLanguage,
+    onToggleTheme: () -> Unit,
+    onToggleLanguage: () -> Unit,
+    onSignOut: () -> Unit
+) {
+    val users by vm.allUsers.collectAsStateWithLifecycle()
+    val permsMap by vm.allStaffPerms.collectAsStateWithLifecycle()
+    val myPerms by vm.staffPermission.collectAsStateWithLifecycle()
+    val requests by vm.registrationRequests.collectAsStateWithLifecycle()
+    val attendance by vm.attendance.collectAsStateWithLifecycle()
+    val settings by vm.settings.collectAsStateWithLifecycle()
+    val shifts by vm.shifts.collectAsStateWithLifecycle()
+    val holidays by vm.holidays.collectAsStateWithLifecycle()
+    val notifications by vm.notifications.collectAsStateWithLifecycle()
+    val auditLogs by vm.auditLogs.collectAsStateWithLifecycle()
+    val pendingSync by vm.pendingSync.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+
+    val role = profile.parsedRole
+    val navItems = remember(role, myPerms, strings) {
+        when (role) {
+            UserRole.ADMIN -> listOf(
+                NavItem("Home", strings.navHome, Icons.Default.Home),
+                NavItem("People", strings.navPeople, Icons.Default.Groups),
+                NavItem("Scan", strings.navScan, Icons.Default.QrCodeScanner),
+                NavItem("Reports", strings.navReports, Icons.Default.BarChart),
+                NavItem("Admin", strings.navSettings, Icons.Default.AdminPanelSettings)
+            )
+            UserRole.STAFF -> buildList {
+                add(NavItem("Home", strings.navHome, Icons.Default.Home))
+                if (myPerms.canApproveRequests || myPerms.canViewEmployees) {
+                    add(NavItem("People", strings.navPeople, Icons.Default.Groups))
+                }
+                if (myPerms.canScanQr) {
+                    add(NavItem("Scan", strings.navScan, Icons.Default.QrCodeScanner))
+                }
+                if (myPerms.canViewReports) {
+                    add(NavItem("Reports", strings.navReports, Icons.Default.BarChart))
+                }
+                add(NavItem("Alerts", strings.navAlerts, Icons.Default.Notifications))
+            }
+            UserRole.EMPLOYEE -> listOf(
+                NavItem("Home", strings.navHome, Icons.Default.Home),
+                NavItem("QR", strings.navQr, Icons.Default.QrCode2),
+                NavItem("Alerts", strings.navAlerts, Icons.Default.Notifications)
+            )
+        }
+    }
+
+    var tab by remember { mutableStateOf("Home") }
+    if (tab != "Home") BackHandler { tab = "Home" }
+    val todayKey = remember { vm.todayDateKey() }
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp)
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 10.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(MaterialTheme.colorScheme.primary),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Default.QrCode2, contentDescription = "YUVA", tint = Color.White, modifier = Modifier.size(22.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(strings.appName, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                val roleLabel = if (role == UserRole.ADMIN) profile.department.ifBlank { "Workspace" } else profile.role
+                Text("$roleLabel • ${profile.name}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            QuickPrefsRow(darkMode, language, onToggleTheme, onToggleLanguage)
+            IconButton(onClick = onSignOut, modifier = Modifier.testTag("sign_out_button")) {
+                Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = strings.signOut, modifier = Modifier.size(20.dp))
+            }
+        }
+
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            when (tab) {
+                "Home" -> when (role) {
+                    UserRole.ADMIN -> AdminDashboardScreen(
+                        strings = strings,
+                        users = users,
+                        requests = requests,
+                        attendance = attendance,
+                        auditLogs = auditLogs,
+                        pendingSyncCount = pendingSync.size,
+                        todayKey = todayKey,
+                        onSyncNow = vm::syncOfflineQueue,
+                        onNavigate = { tab = it }
+                    )
+                    UserRole.STAFF -> StaffDashboardScreen(
+                        strings = strings,
+                        profile = profile,
+                        perms = myPerms,
+                        employeesCount = users.count { it.parsedRole == UserRole.EMPLOYEE },
+                        pendingCount = requests.count { it.status == "PENDING" },
+                        todayAttendance = attendance.filter { it.dateKey == todayKey },
+                        onNavigate = { tab = it }
+                    )
+                    UserRole.EMPLOYEE -> EmployeeHomeScreen(
+                        strings = strings,
+                        profile = profile,
+                        records = attendance,
+                        holidays = holidays,
+                        settings = settings,
+                        todayKey = todayKey
+                    )
+                }
+                "QR" -> EmployeeQrScreen(
+                    strings = strings,
+                    profile = profile,
+                    rotationSeconds = settings.qrRotationSeconds,
+                    onRegisterToken = vm::registerRotatingToken
+                )
+                "People" -> PeopleAndApprovalsScreen(
+                    strings = strings,
+                    isAdmin = role == UserRole.ADMIN,
+                    canApprove = role == UserRole.ADMIN || myPerms.canApproveRequests,
+                    canViewEmployees = role == UserRole.ADMIN || myPerms.canViewEmployees,
+                    users = users,
+                    staffPermsMap = permsMap,
+                    requests = requests,
+                    todayKey = todayKey,
+                    onReviewRequest = vm::reviewRequest,
+                    onCreateStaff = vm::createStaff,
+                    onUpdateStaffPerms = vm::updateStaffPerms,
+                    onSetUserStatus = vm::setUserStatus,
+                    onResetPin = vm::resetUserPin,
+                    onManualCorrection = vm::manualCorrection
+                )
+                "Scan" -> ScannerScreen(
+                    strings = strings,
+                    busy = busy,
+                    onScanPayload = vm::scanQr
+                )
+                "Reports" -> ReportsScreen(
+                    strings = strings,
+                    records = attendance,
+                    users = users,
+                    todayKey = todayKey,
+                    onExportMessage = { vm.showMessage(it) }
+                )
+                "Admin" -> AdminSettingsScreen(
+                    strings = strings,
+                    settings = settings,
+                    shifts = shifts,
+                    holidays = holidays,
+                    auditLogs = auditLogs,
+                    onSaveSettings = vm::saveSettings,
+                    onAddShift = vm::addShift,
+                    onDeleteShift = vm::deleteShift,
+                    onAddHoliday = vm::addHoliday,
+                    onDeleteHoliday = vm::deleteHoliday,
+                    onSendAnnouncement = vm::sendAnnouncement
+                )
+                "Alerts" -> NotificationsScreen(
+                    strings = strings,
+                    notifications = notifications,
+                    onMarkRead = vm::markNotificationRead
+                )
+            }
+        }
+
+        Spacer(Modifier.height(6.dp))
+        NavigationBar(
+            containerColor = MaterialTheme.colorScheme.surface,
+            modifier = Modifier
+                .padding(bottom = 6.dp)
+                .clip(RoundedCornerShape(22.dp))
+        ) {
+            navItems.forEach { item ->
+                NavigationBarItem(
+                    selected = tab == item.route,
+                    onClick = { tab = item.route },
+                    icon = { Icon(item.icon, contentDescription = item.label) },
+                    label = { Text(item.label, fontSize = 10.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                    modifier = Modifier.testTag("nav_${item.route.lowercase()}")
+                )
+            }
+        }
+    }
+}

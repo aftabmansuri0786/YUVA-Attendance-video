@@ -5,3 +5,10 @@
 /build
 /app/build
 .DS_Store
+*-debug.log
+firestore-debug.log
+firebase-debug.log
+.env
+*.jks
+*.keystore
+!debug.keystore.base64

@@ -1,1 +1,4 @@
-<resources><string name="app_name">YUVA Attendance</string></resources>
+<resources>
+    <string name="app_name">YUVA Attendance</string>
+    <string name="notification_channel_name">YUVA Attendance Alerts</string>
+</resources>

@@ -1,0 +1,246 @@
+{
+  "entities": {
+    "Organization": {
+      "title": "Organization",
+      "description": "Root YUVA organization metadata and QR secret version.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "adminUid": { "type": "string" },
+        "adminEmail": { "type": "string" },
+        "qrSecret": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "adminUid", "createdAt"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account mapped to ADMIN, STAFF, or EMPLOYEE role.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "employeeCode": { "type": "string" },
+        "name": { "type": "string" },
+        "mobile": { "type": "string" },
+        "email": { "type": "string" },
+        "role": { "type": "string", "enum": ["ADMIN", "STAFF", "EMPLOYEE"] },
+        "status": { "type": "string", "enum": ["PENDING", "ACTIVE", "REJECTED", "DEACTIVATED"] },
+        "department": { "type": "string" },
+        "shiftId": { "type": "string" },
+        "location": { "type": "string" },
+        "mustChangePin": { "type": "boolean" },
+        "pinHash": { "type": "string" },
+        "pinSalt": { "type": "string" },
+        "qrKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "mobile", "role", "status", "createdAt"]
+    },
+    "RegistrationRequest": {
+      "title": "RegistrationRequest",
+      "description": "Employee self-registration request awaiting atomic Admin or authorized Staff approval.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "mobile": { "type": "string" },
+        "department": { "type": "string" },
+        "shiftId": { "type": "string" },
+        "status": { "type": "string", "enum": ["PENDING", "APPROVED", "REJECTED"] },
+        "approverId": { "type": "string" },
+        "approverName": { "type": "string" },
+        "reviewNote": { "type": "string" },
+        "reviewedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "userId", "name", "mobile", "status", "createdAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Daily employee attendance record supporting check-in, check-out, late, half-day, and admin corrections.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "userId": { "type": "string" },
+        "employeeCode": { "type": "string" },
+        "employeeName": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "checkInTime": { "type": "string" },
+        "checkOutTime": { "type": "string" },
+        "status": { "type": "string", "enum": ["PRESENT", "LATE", "HALF_DAY", "ABSENT"] },
+        "shiftId": { "type": "string" },
+        "location": { "type": "string" },
+        "markedByUid": { "type": "string" },
+        "markedByName": { "type": "string" },
+        "tokenId": { "type": "string" },
+        "workingMinutes": { "type": "integer" },
+        "correctionNote": { "type": "string" },
+        "correctedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "userId", "employeeCode", "employeeName", "dateKey", "checkInTime", "status", "markedByUid", "createdAt"]
+    },
+    "QrToken": {
+      "title": "QrToken",
+      "description": "Short-lived rotating QR token consumed atomically to prevent proxy/replay scans.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "userId": { "type": "string" },
+        "employeeCode": { "type": "string" },
+        "window": { "type": "integer" },
+        "expiresAtMs": { "type": "integer" },
+        "signature": { "type": "string" },
+        "used": { "type": "boolean" },
+        "usedByUid": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "userId", "employeeCode", "window", "expiresAtMs", "signature", "used", "createdAt"]
+    },
+    "StaffPermission": {
+      "title": "StaffPermission",
+      "description": "Admin-controlled feature permissions for a Staff account.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "staffUid": { "type": "string" },
+        "canScanQr": { "type": "boolean" },
+        "canMarkAttendance": { "type": "boolean" },
+        "canViewEmployees": { "type": "boolean" },
+        "canApproveRequests": { "type": "boolean" },
+        "canViewReports": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "staffUid", "canScanQr", "canMarkAttendance", "canViewEmployees", "canApproveRequests", "canViewReports", "updatedAt"]
+    },
+    "AppNotification": {
+      "title": "AppNotification",
+      "description": "Role-targeted notifications and admin announcements.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "targetUserId": { "type": "string" },
+        "targetRole": { "type": "string" },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "type": { "type": "string" },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "title", "body", "type", "read", "createdAt"]
+    },
+    "OrgSettings": {
+      "title": "OrgSettings",
+      "description": "Organization attendance rules, weekly off, QR rotation interval, and locations.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "orgName": { "type": "string" },
+        "defaultStartTime": { "type": "string" },
+        "lateAfterTime": { "type": "string" },
+        "halfDayAfterTime": { "type": "string" },
+        "qrRotationSeconds": { "type": "integer" },
+        "weeklyOffDays": { "type": "array" },
+        "locations": { "type": "array" },
+        "dailyReminderEnabled": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "orgName", "defaultStartTime", "lateAfterTime", "qrRotationSeconds", "updatedAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable audit trail of security and attendance actions.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "actorName": { "type": "string" },
+        "actorRole": { "type": "string" },
+        "action": { "type": "string" },
+        "target": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "actorUid", "actorName", "actorRole", "action", "details", "createdAt"]
+    },
+    "Holiday": {
+      "title": "Holiday",
+      "description": "Organization holiday dates excluded from absent counts.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "title": { "type": "string" },
+        "dateKey": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "title", "dateKey", "createdAt"]
+    },
+    "Shift": {
+      "title": "Shift",
+      "description": "Work shift definitions with start, late threshold, half-day, and end times.",
+      "type": "object",
+      "properties": {
+        "orgId": { "type": "string" },
+        "name": { "type": "string" },
+        "startTime": { "type": "string" },
+        "lateAfterTime": { "type": "string" },
+        "halfDayAfterTime": { "type": "string" },
+        "endTime": { "type": "string" },
+        "location": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orgId", "name", "startTime", "lateAfterTime", "endTime", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/organizations/{orgId}": {
+      "schema": { "$ref": "#/entities/Organization" },
+      "description": "Organization root document"
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User accounts for Admin, Staff, and Employee"
+    },
+    "/registration_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/RegistrationRequest" },
+      "description": "Employee self-registration approval workflow queue"
+    },
+    "/attendance/{recordId}": {
+      "schema": { "$ref": "#/entities/AttendanceRecord" },
+      "description": "Daily check-in/check-out records keyed by dateKey_userId"
+    },
+    "/qr_tokens/{tokenId}": {
+      "schema": { "$ref": "#/entities/QrToken" },
+      "description": "Rotating 5-second QR token ledger for replay prevention"
+    },
+    "/staff_permissions/{staffUid}": {
+      "schema": { "$ref": "#/entities/StaffPermission" },
+      "description": "Granular permissions granted to Staff users by Admin"
+    },
+    "/notifications/{notificationId}": {
+      "schema": { "$ref": "#/entities/AppNotification" },
+      "description": "In-app notifications and announcements"
+    },
+    "/settings/{orgId}": {
+      "schema": { "$ref": "#/entities/OrgSettings" },
+      "description": "Organization timing, shift, location, and weekly off rules"
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable activity and security audit logs"
+    },
+    "/holidays/{holidayId}": {
+      "schema": { "$ref": "#/entities/Holiday" },
+      "description": "Organization holiday calendar"
+    },
+    "/shifts/{shiftId}": {
+      "schema": { "$ref": "#/entities/Shift" },
+      "description": "Multiple shifts and site timings"
+    }
+  }
+}
