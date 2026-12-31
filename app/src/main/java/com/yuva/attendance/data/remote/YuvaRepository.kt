@@ -318,66 +318,88 @@ class YuvaRepository(
     // ---- Account Provisioning & Auth Profile ----
 
     suspend fun initializeBootstrapAdmin(name: String, mobile: String, pin: String): Result<Unit> {
-        val uid = auth.currentUser?.uid ?: return Result.failure(IllegalStateException("Not signed in"))
-        val email = auth.currentUser?.email ?: ""
+        val currentUser = auth.currentUser ?: return Result.failure(IllegalStateException("Not signed in"))
+        val uid = currentUser.uid
+        val email = currentUser.email.orEmpty()
+        if (!currentUser.isEmailVerified || !email.equals(com.yuva.attendance.data.model.BOOTSTRAP_ADMIN_EMAIL, ignoreCase = true)) {
+            return Result.failure(IllegalStateException("This Google account is not authorized to initialize the workspace."))
+        }
         return try {
             val salt = CryptoUtils.generateRandomHex(16)
             val hash = CryptoUtils.hashPin(pin, salt)
             val qrKey = CryptoUtils.generateRandomHex(24)
 
-            val orgPayload = mapOf(
-                "name" to "YUVA Attendance",
-                "adminUid" to uid,
-                "adminEmail" to email,
-                "qrSecret" to CryptoUtils.generateRandomHex(24),
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            val userPayload = mapOf(
-                "orgId" to DEFAULT_ORG_ID,
-                "employeeCode" to "ADM-001",
-                "name" to name.trim(),
-                "mobile" to mobile.trim(),
-                "email" to email,
-                "role" to UserRole.ADMIN.name,
-                "status" to AccountStatus.ACTIVE.name,
-                "department" to "Management",
-                "shiftId" to "default_shift",
-                "location" to "Main Office",
-                "mustChangePin" to false,
-                "pinHash" to hash,
-                "pinSalt" to salt,
-                "qrKey" to qrKey,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            val settingsPayload = mapOf(
-                "orgId" to DEFAULT_ORG_ID,
-                "orgName" to "YUVA Attendance",
-                "defaultStartTime" to "09:30",
-                "lateAfterTime" to "09:30",
-                "halfDayAfterTime" to "12:30",
-                "qrRotationSeconds" to 5L,
-                "weeklyOffDays" to listOf("SUNDAY"),
-                "locations" to listOf("Main Office"),
-                "dailyReminderEnabled" to true,
-                "updatedAt" to FieldValue.serverTimestamp()
-            )
-            val shiftPayload = mapOf(
-                "orgId" to DEFAULT_ORG_ID,
-                "name" to "General Shift",
-                "startTime" to "09:30",
-                "lateAfterTime" to "09:30",
-                "halfDayAfterTime" to "12:30",
-                "endTime" to "18:00",
-                "location" to "Main Office",
-                "createdAt" to FieldValue.serverTimestamp()
-            )
+            val orgRef = db.collection("organizations").document(DEFAULT_ORG_ID)
+            val userRef = db.collection("users").document(uid)
+            val settingsRef = db.collection("settings").document(DEFAULT_ORG_ID)
+            val shiftRef = db.collection("shifts").document("default_shift")
+
+            val orgExists = orgRef.get().await().exists()
+            val settingsExists = settingsRef.get().await().exists()
+            val shiftExists = shiftRef.get().await().exists()
+            val userExists = userRef.get().await().exists()
+
             val batch = db.batch()
-            batch.set(db.collection("organizations").document(DEFAULT_ORG_ID), orgPayload)
-            batch.set(db.collection("users").document(uid), userPayload)
-            batch.set(db.collection("settings").document(DEFAULT_ORG_ID), settingsPayload)
-            batch.set(db.collection("shifts").document("default_shift"), shiftPayload)
+            if (!orgExists) {
+                val orgPayload = mapOf(
+                    "name" to "YUVA Attendance",
+                    "adminUid" to uid,
+                    "adminEmail" to email,
+                    "qrSecret" to CryptoUtils.generateRandomHex(24),
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                batch.set(orgRef, orgPayload)
+            }
+            if (!userExists) {
+                val userPayload = mapOf(
+                    "orgId" to DEFAULT_ORG_ID,
+                    "employeeCode" to "ADM-001",
+                    "name" to name.trim(),
+                    "mobile" to mobile.trim(),
+                    "email" to email,
+                    "role" to UserRole.ADMIN.name,
+                    "status" to AccountStatus.ACTIVE.name,
+                    "department" to "Management",
+                    "shiftId" to "default_shift",
+                    "location" to "Main Office",
+                    "mustChangePin" to false,
+                    "pinHash" to hash,
+                    "pinSalt" to salt,
+                    "qrKey" to qrKey,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                batch.set(userRef, userPayload)
+            }
+            if (!settingsExists) {
+                val settingsPayload = mapOf(
+                    "orgId" to DEFAULT_ORG_ID,
+                    "orgName" to "YUVA Attendance",
+                    "defaultStartTime" to "09:30",
+                    "lateAfterTime" to "09:30",
+                    "halfDayAfterTime" to "12:30",
+                    "qrRotationSeconds" to 5L,
+                    "weeklyOffDays" to listOf("SUNDAY"),
+                    "locations" to listOf("Main Office"),
+                    "dailyReminderEnabled" to true,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                batch.set(settingsRef, settingsPayload)
+            }
+            if (!shiftExists) {
+                val shiftPayload = mapOf(
+                    "orgId" to DEFAULT_ORG_ID,
+                    "name" to "General Shift",
+                    "startTime" to "09:30",
+                    "lateAfterTime" to "09:30",
+                    "halfDayAfterTime" to "12:30",
+                    "endTime" to "18:00",
+                    "location" to "Main Office",
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+                batch.set(shiftRef, shiftPayload)
+            }
             batch.commit().await()
 
             logAudit(uid, name.trim(), "ADMIN", "ADMIN_PROVISIONED", uid, "Initialized YUVA workspace")
